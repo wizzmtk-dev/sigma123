@@ -1,0 +1,556 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Daily Streak Tracker</title>
+    <!-- Tailwind CSS untuk tata letak dan styling modern -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: Plus Jakarta Sans -->
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;600;700;800&display=swap" rel="stylesheet">
+    <!-- Tone.js untuk efek suara sintesis tanpa file eksternal -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.js"></script>
+    
+    <style>
+        body {
+            font-family: 'Plus Jakarta Sans', sans-serif;
+            background-color: #09090b;
+            color: #fafafa;
+            overflow-x: hidden;
+            user-select: none;
+        }
+
+        /* Animasi Api Berkedip Alami */
+        @keyframes flicker {
+            0%, 100% {
+                transform: scale(1) rotate(-1deg);
+                filter: drop-shadow(0 0 25px rgba(249, 115, 22, 0.7));
+            }
+            25% {
+                transform: scale(1.03, 0.98) rotate(1deg);
+                filter: drop-shadow(0 0 35px rgba(234, 88, 12, 0.85));
+            }
+            50% {
+                transform: scale(0.98, 1.04) rotate(-0.5deg);
+                filter: drop-shadow(0 0 20px rgba(245, 158, 11, 0.75));
+            }
+            75% {
+                transform: scale(1.02, 0.99) rotate(1.5deg);
+                filter: drop-shadow(0 0 30px rgba(249, 115, 22, 0.8));
+            }
+        }
+
+        /* Animasi Api Padam / Redup (Belum Absen) */
+        .flame-inactive {
+            filter: grayscale(100%) opacity(0.35);
+            transform: scale(0.92);
+            transition: all 0.6s cubic-bezier(0.34, 1.56, 0.64, 1);
+        }
+
+        /* Animasi Api Menyala (Sudah Absen) */
+        .flame-active {
+            filter: grayscale(0%) opacity(1);
+            animation: flicker 2.2s infinite ease-in-out;
+            transition: all 0.6s cubic-bezier(0.34, 1.56, 0.64, 1);
+        }
+
+        /* Animasi Ledakan Api Saat Diklik */
+        @keyframes igniteBurst {
+            0% { transform: scale(0.8); filter: brightness(1); }
+            40% { transform: scale(1.25); filter: brightness(1.8) drop-shadow(0 0 50px #f97316); }
+            100% { transform: scale(1); filter: brightness(1); }
+        }
+
+        .ignite-burst {
+            animation: igniteBurst 0.65s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+        }
+
+        /* Canvas untuk Percikan Api */
+        #sparkCanvas {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+            z-index: 40;
+        }
+
+        /* Efek Cahaya Latar Belakang */
+        .ambient-glow {
+            transition: opacity 1s ease, transform 1s ease;
+        }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col items-center justify-between p-4 sm:p-6 relative">
+
+    <!-- Canvas Percikan Api -->
+    <canvas id="sparkCanvas"></canvas>
+
+    <!-- Cahaya Latar Belakang Dinamis -->
+    <div id="ambientGlow" class="ambient-glow fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-72 h-72 sm:w-96 sm:h-96 bg-orange-600/20 rounded-full blur-[100px] pointer-events-none opacity-0"></div>
+
+    <!-- Header & Pengaturan Target -->
+    <header class="w-full max-w-md flex items-center justify-between z-10 pt-2">
+        <div class="flex items-center gap-2">
+            <span class="w-2.5 h-2.5 rounded-full bg-orange-500 animate-pulse"></span>
+            <h1 class="font-bold text-lg tracking-tight text-zinc-200">Streak<span class="text-orange-500">Fire</span></h1>
+        </div>
+        
+        <div class="flex items-center gap-2">
+            <!-- Tombol Ubah Target -->
+            <button onclick="openTargetModal()" class="text-xs font-medium bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-zinc-300 px-3 py-1.5 rounded-full transition flex items-center gap-1.5">
+                <svg class="w-3.5 h-3.5 text-orange-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"></path></svg>
+                Target: <span id="headerTargetDisplay">200</span>
+            </button>
+            <!-- Tombol Reset -->
+            <button onclick="openResetModal()" title="Reset Streak" class="p-1.5 text-zinc-500 hover:text-red-400 bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 rounded-full transition">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"></path></svg>
+            </button>
+        </div>
+    </header>
+
+    <!-- Konten Utama (Tengah) -->
+    <main class="w-full max-w-md flex flex-col items-center justify-center my-auto z-10 py-6">
+        
+        <!-- Status Badge -->
+        <div id="statusBadge" class="mb-6 px-4 py-1.5 rounded-full text-xs font-semibold tracking-wide uppercase bg-zinc-900 border border-zinc-800 text-zinc-400 transition-colors duration-500">
+            Api Belum Menyala Hari Ini
+        </div>
+
+        <!-- Container Ikon Api SVG -->
+        <div id="flameContainer" class="relative w-48 h-48 sm:w-56 sm:h-56 flex items-center justify-center cursor-pointer" onclick="handleAbsen()">
+            <!-- Lingkaran Cincin Progress -->
+            <svg class="absolute inset-0 w-full h-full -rotate-90" viewBox="0 0 100 100">
+                <circle cx="50" cy="50" r="45" fill="none" stroke="#18181b" stroke-width="4" />
+                <circle id="progressRing" cx="50" cy="50" r="45" fill="none" stroke="url(#ringGradient)" stroke-width="4" stroke-linecap="round" stroke-dasharray="282.7" stroke-dashoffset="282.7" class="transition-all duration-1000 ease-out" />
+                <defs>
+                    <linearGradient id="ringGradient" x1="0%" y1="0%" x2="100%" y2="100%">
+                        <stop offset="0%" stop-color="#f59e0b" />
+                        <stop offset="100%" stop-color="#ea580c" />
+                    </linearGradient>
+                </defs>
+            </svg>
+
+            <!-- SVG Api Utama -->
+            <svg id="flameSvg" class="w-32 h-32 sm:w-36 sm:h-36 flame-inactive" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+                <defs>
+                    <!-- Gradasi Api Luar -->
+                    <linearGradient id="outerFlame" x1="12" y1="2" x2="12" y2="22" gradientUnits="userSpaceOnUse">
+                        <stop offset="0%" stop-color="#fbbf24"/>
+                        <stop offset="45%" stop-color="#f97316"/>
+                        <stop offset="100%" stop-color="#dc2626"/>
+                    </linearGradient>
+                    <!-- Gradasi Inti Api Dalam -->
+                    <linearGradient id="innerFlame" x1="12" y1="9" x2="12" y2="21" gradientUnits="userSpaceOnUse">
+                        <stop offset="0%" stop-color="#fef08a"/>
+                        <stop offset="100%" stop-color="#f59e0b"/>
+                    </linearGradient>
+                </defs>
+                <!-- Bentuk Lidah Api Luar -->
+                <path d="M12.5 2C12.5 2 17.5 6.5 17.5 12.5C17.5 16.5 14.8 20.5 11.5 21.5C8.2 20.5 5.5 16.5 5.5 12.5C5.5 9.8 7 7.5 8.5 6C8.5 8.2 9.8 9.2 9.8 9.2C9.8 9.2 9.2 5.2 12.5 2Z" fill="url(#outerFlame)"/>
+                <!-- Bentuk Inti Api Dalam -->
+                <path d="M11.8 10.5C11.8 10.5 14.5 13 14.5 16.2C14.5 18.4 13.1 20.4 11.5 21C9.9 20.4 8.5 18.4 8.5 16.2C8.5 14.6 9.4 13.3 10.2 12.5C10.2 13.7 10.9 14.2 10.9 14.2C10.9 14.2 10.5 12.2 11.8 10.5Z" fill="url(#innerFlame)"/>
+            </svg>
+        </div>
+
+        <!-- Penghitung Hari (0 / 200 Hari) -->
+        <div class="text-center mt-6">
+            <div class="flex items-baseline justify-center gap-1.5">
+                <span id="currentStreakText" class="text-5xl sm:text-6xl font-extrabold tracking-tight text-white">0</span>
+                <span class="text-xl sm:text-2xl font-semibold text-zinc-500">/ <span id="targetStreakText">200</span> Hari</span>
+            </div>
+            <p id="motivationText" class="text-sm text-zinc-400 mt-2">Nyalakan apimu hari ini untuk memulai perjalanan!</p>
+        </div>
+
+        <!-- Tombol Absen -->
+        <div class="w-full mt-8 px-4">
+            <button id="absenBtn" onclick="handleAbsen()" class="w-full py-4 px-6 rounded-2xl font-bold text-base sm:text-lg tracking-wide text-white bg-gradient-to-r from-amber-500 via-orange-500 to-red-500 hover:from-amber-400 hover:to-red-400 active:scale-95 transition-all duration-200 shadow-lg shadow-orange-500/25 flex items-center justify-center gap-2.5 cursor-pointer">
+                <svg class="w-6 h-6" fill="currentColor" viewBox="0 0 20 20"><path fill-rule="evenodd" d="M12.395 2.553a1 1 0 00-1.45-.385c-.345.23-.614.558-.822.88-.214.33-.403.713-.57 1.116-.334.804-.614 1.768-.84 2.734a31.365 31.365 0 00-.613 3.58 2.64 2.64 0 01-.945-1.067c-.328-.68-.398-1.534-.398-2.654A1 1 0 005.05 6.05 6.981 6.981 0 003 11a7 7 0 1011.95-4.95c-.592-.591-.98-.985-1.348-1.467-.363-.476-.724-1.063-1.207-2.03zM12.12 15.12A3 3 0 017 13s.879.5 2.5.5c0-1 .5-4 1.25-4.5.5 1 .786 1.293 1.371 1.879A2.99 2.99 0 0113 13a2.99 2.99 0 01-.879 2.121z" clip-rule="evenodd"></path></svg>
+                <span id="absenBtnText">Absen Sekarang</span>
+            </button>
+        </div>
+
+    </main>
+
+    <!-- Footer Kecil (Mode Simulasi Demo) -->
+    <footer class="w-full max-w-md text-center pb-2 z-10">
+        <button onclick="simulateNextDay()" class="text-xs text-zinc-600 hover:text-zinc-400 underline underline-offset-4 transition">
+            Simulasi Hari Berikutnya (Untuk Tes)
+        </button>
+    </footer>
+
+    <!-- Modal Ubah Target Hari -->
+    <div id="targetModal" class="fixed inset-0 bg-black/80 backdrop-blur-sm hidden items-center justify-center p-4 z-50">
+        <div class="bg-zinc-900 border border-zinc-800 rounded-2xl w-full max-w-xs p-6 shadow-2xl">
+            <h3 class="text-lg font-bold text-white mb-1">Atur Target Hari</h3>
+            <p class="text-xs text-zinc-400 mb-4">Tentukan berapa hari target konsistensimu.</p>
+            <input type="number" id="targetInput" min="1" max="10000" value="200" class="w-full bg-zinc-950 border border-zinc-800 rounded-xl px-4 py-3 text-white font-bold text-lg focus:outline-none focus:border-orange-500 mb-4">
+            <div class="flex gap-2">
+                <button onclick="closeTargetModal()" class="flex-1 py-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-300 font-semibold text-sm transition">Batal</button>
+                <button onclick="saveTarget()" class="flex-1 py-2.5 rounded-xl bg-orange-500 hover:bg-orange-600 text-white font-semibold text-sm transition">Simpan</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal Konfirmasi Reset -->
+    <div id="resetModal" class="fixed inset-0 bg-black/80 backdrop-blur-sm hidden items-center justify-center p-4 z-50">
+        <div class="bg-zinc-900 border border-zinc-800 rounded-2xl w-full max-w-xs p-6 shadow-2xl">
+            <h3 class="text-lg font-bold text-white mb-1">Padamkan & Reset?</h3>
+            <p class="text-xs text-zinc-400 mb-5">Hitungan streak harianmu akan kembali menjadi 0 hari.</p>
+            <div class="flex gap-2">
+                <button onclick="closeResetModal()" class="flex-1 py-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-300 font-semibold text-sm transition">Batal</button>
+                <button onclick="confirmReset()" class="flex-1 py-2.5 rounded-xl bg-red-600 hover:bg-red-700 text-white font-semibold text-sm transition">Ya, Reset</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Notifikasi Toast Custom (Pengganti alert) -->
+    <div id="toast" class="fixed bottom-12 left-1/2 -translate-x-1/2 bg-zinc-800 border border-zinc-700 text-white text-xs font-medium px-4 py-2.5 rounded-full shadow-xl opacity-0 pointer-events-none transition-all duration-300 z-50">
+        Pesan notifikasi
+    </div>
+
+    <script>
+        // --- MANAJEMEN DATA & STATE ---
+        const STORAGE_KEY = 'streak_fire_data_v1';
+        
+        let state = {
+            streak: 0,
+            target: 200,
+            lastCheckInDate: null // Format: 'YYYY-MM-DD'
+        };
+
+        // Mendapatkan tanggal hari ini dalam format YYYY-MM-DD (waktu lokal)
+        function getTodayString() {
+            const now = new Date();
+            const year = now.getFullYear();
+            const month = String(now.getMonth() + 1).padStart(2, '0');
+            const day = String(now.getDate()).padStart(2, '0');
+            return `${year}-${month}-${day}`;
+        }
+
+        // Mendapatkan tanggal kemarin dalam format YYYY-MM-DD
+        function getYesterdayString() {
+            const yesterday = new Date();
+            yesterday.setDate(yesterday.getDate() - 1);
+            const year = yesterday.getFullYear();
+            const month = String(yesterday.getMonth() + 1).padStart(2, '0');
+            const day = String(yesterday.getDate()).padStart(2, '0');
+            return `${year}-${month}-${day}`;
+        }
+
+        // Memuat data dari LocalStorage
+        function loadData() {
+            try {
+                const saved = localStorage.getItem(STORAGE_KEY);
+                if (saved) {
+                    const parsed = JSON.parse(saved);
+                    state = { ...state, ...parsed };
+                    
+                    // Cek apakah streak terputus (terakhir absen bukan hari ini dan bukan kemarin)
+                    const today = getTodayString();
+                    const yesterday = getYesterdayString();
+                    
+                    if (state.lastCheckInDate && state.lastCheckInDate !== today && state.lastCheckInDate !== yesterday) {
+                        state.streak = 0;
+                        state.lastCheckInDate = null;
+                        saveData();
+                        showToast("Yah, streak terputus karena terlewat 1 hari!");
+                    }
+                }
+            } catch (e) {
+                console.error("Gagal memuat data:", e);
+            }
+        }
+
+        // Menyimpan data ke LocalStorage
+        function saveData() {
+            try {
+                localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+            } catch (e) {
+                console.error("Gagal menyimpan data:", e);
+            }
+        }
+
+        // --- EFEK SUARA (TONE.JS) ---
+        function playIgniteSound() {
+            try {
+                if (Tone.context.state !== 'running') {
+                    Tone.start();
+                }
+                // Suara sintesis hangat seperti api menyala & lonceng sukses
+                const synth = new Tone.PolySynth(Tone.Synth, {
+                    oscillator: { type: "triangle" },
+                    envelope: { attack: 0.02, decay: 0.3, sustain: 0.1, release: 0.8 }
+                }).toDestination();
+                
+                synth.volume.value = -8;
+                const now = Tone.now();
+                synth.triggerAttackRelease("C5", "16n", now);
+                synth.triggerAttackRelease("E5", "16n", now + 0.07);
+                synth.triggerAttackRelease("G5", "8n", now + 0.14);
+                synth.triggerAttackRelease("C6", "4n", now + 0.22);
+            } catch (e) {
+                // Abaikan jika audio diblokir browser
+            }
+        }
+
+        // --- SISTEM PARTIKEL PERCIKAN API (CANVAS) ---
+        const canvas = document.getElementById('sparkCanvas');
+        const ctx = canvas.getContext('2d');
+        let particles = [];
+
+        function resizeCanvas() {
+            canvas.width = window.innerWidth;
+            canvas.height = window.innerHeight;
+        }
+        window.addEventListener('resize', resizeCanvas);
+        resizeCanvas();
+
+        class Spark {
+            constructor(x, y, isBurst = false) {
+                this.x = x;
+                this.y = y;
+                const angle = isBurst 
+                    ? Math.random() * Math.PI * 2 
+                    : -Math.PI / 2 + (Math.random() - 0.5) * 0.8;
+                const speed = isBurst 
+                    ? Math.random() * 7 + 2 
+                    : Math.random() * 2 + 0.8;
+                
+                this.vx = Math.cos(angle) * speed;
+                this.vy = Math.sin(angle) * speed - (isBurst ? 2 : 0);
+                this.size = isBurst ? Math.random() * 4 + 2 : Math.random() * 2.5 + 1;
+                this.alpha = 1;
+                this.decay = isBurst ? Math.random() * 0.025 + 0.015 : Math.random() * 0.015 + 0.008;
+                
+                // Warna percikan api (kuning, oranye, merah terang)
+                const colors = ['#fef08a', '#fbbf24', '#f97316', '#ea580c'];
+                this.color = colors[Math.floor(Math.random() * colors.length)];
+            }
+
+            update() {
+                this.x += this.vx;
+                this.y += this.vy;
+                this.vy -= 0.03; // Efek daya apung panas ke atas
+                this.alpha -= this.decay;
+                this.size *= 0.98;
+            }
+
+            draw() {
+                ctx.save();
+                ctx.globalAlpha = Math.max(0, this.alpha);
+                ctx.fillStyle = this.color;
+                ctx.shadowBlur = 10;
+                ctx.shadowColor = this.color;
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, this.size, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.restore();
+            }
+        }
+
+        // Memicu ledakan percikan api dari tengah ikon api
+        function triggerSparkBurst(count = 45) {
+            const flameEl = document.getElementById('flameContainer');
+            const rect = flameEl.getBoundingClientRect();
+            const centerX = rect.left + rect.width / 2;
+            const centerY = rect.top + rect.height / 2 + 10;
+
+            for (let i = 0; i < count; i++) {
+                particles.push(new Spark(centerX, centerY, true));
+            }
+        }
+
+        // Loop animasi percikan bara api halus jika api sedang menyala
+        function animateParticles() {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+            // Jika sudah absen hari ini, munculkan bara api kecil naik perlahan
+            if (isCheckedInToday() && Math.random() < 0.25) {
+                const flameEl = document.getElementById('flameContainer');
+                const rect = flameEl.getBoundingClientRect();
+                const x = rect.left + rect.width / 2 + (Math.random() - 0.5) * 50;
+                const y = rect.top + rect.height / 2;
+                particles.push(new Spark(x, y, false));
+            }
+
+            for (let i = particles.length - 1; i >= 0; i--) {
+                particles[i].update();
+                particles[i].draw();
+                if (particles[i].alpha <= 0) {
+                    particles.splice(i, 1);
+                }
+            }
+
+            requestAnimationFrame(animateParticles);
+        }
+
+        // --- LOGIKA UTAMA & UI ---
+        function isCheckedInToday() {
+            return state.lastCheckInDate === getTodayString();
+        }
+
+        function updateUI() {
+            const checkedIn = isCheckedInToday();
+            
+            // Update Angka
+            document.getElementById('currentStreakText').textContent = state.streak;
+            document.getElementById('targetStreakText').textContent = state.target;
+            document.getElementById('headerTargetDisplay').textContent = state.target;
+
+            // Update Progress Ring SVG (Keliling lingkaran = 2 * pi * 45 ≈ 282.7)
+            const circumference = 282.7;
+            const progressRatio = Math.min(state.streak / state.target, 1);
+            const offset = circumference - (progressRatio * circumference);
+            document.getElementById('progressRing').style.strokeDashoffset = offset;
+
+            // Update Visual Api & Cahaya Latar
+            const flameSvg = document.getElementById('flameSvg');
+            const ambientGlow = document.getElementById('ambientGlow');
+            const statusBadge = document.getElementById('statusBadge');
+            const absenBtn = document.getElementById('absenBtn');
+            const absenBtnText = document.getElementById('absenBtnText');
+            const motivationText = document.getElementById('motivationText');
+
+            if (checkedIn) {
+                flameSvg.classList.remove('flame-inactive');
+                flameSvg.classList.add('flame-active');
+                ambientGlow.style.opacity = '1';
+
+                statusBadge.textContent = '🔥 Api Menyala Hari Ini';
+                statusBadge.className = 'mb-6 px-4 py-1.5 rounded-full text-xs font-semibold tracking-wide uppercase bg-orange-500/10 border border-orange-500/30 text-orange-400 transition-colors duration-500';
+
+                absenBtnText.textContent = 'Sudah Absen Hari Ini';
+                absenBtn.className = 'w-full py-4 px-6 rounded-2xl font-bold text-base sm:text-lg tracking-wide text-zinc-400 bg-zinc-900 border border-zinc-800 cursor-default flex items-center justify-center gap-2.5 transition-all duration-300';
+
+                if (state.streak >= state.target) {
+                    motivationText.textContent = `Luar biasa! Target ${state.target} hari tercapai! 🎉`;
+                } else {
+                    const sisa = state.target - state.streak;
+                    motivationText.textContent = `Mantap! Tinggal ${sisa} hari lagi menuju targetmu.`;
+                }
+            } else {
+                flameSvg.classList.remove('flame-active');
+                flameSvg.classList.add('flame-inactive');
+                ambientGlow.style.opacity = '0';
+
+                statusBadge.textContent = 'Api Belum Menyala Hari Ini';
+                statusBadge.className = 'mb-6 px-4 py-1.5 rounded-full text-xs font-semibold tracking-wide uppercase bg-zinc-900 border border-zinc-800 text-zinc-400 transition-colors duration-500';
+
+                absenBtnText.textContent = 'Absen Sekarang';
+                absenBtn.className = 'w-full py-4 px-6 rounded-2xl font-bold text-base sm:text-lg tracking-wide text-white bg-gradient-to-r from-amber-500 via-orange-500 to-red-500 hover:from-amber-400 hover:to-red-400 active:scale-95 transition-all duration-200 shadow-lg shadow-orange-500/25 flex items-center justify-center gap-2.5 cursor-pointer';
+
+                motivationText.textContent = state.streak > 0 
+                    ? `Jangan biarkan apimu padam! Lanjutkan hari ke-${state.streak + 1}.`
+                    : 'Nyalakan apimu hari ini untuk memulai perjalanan!';
+            }
+        }
+
+        // Aksi Saat Tombol Absen atau Api Diklik
+        function handleAbsen() {
+            if (isCheckedInToday()) {
+                // Jika sudah absen, klik pada api tetap memicu percikan kecil yang seru
+                triggerSparkBurst(20);
+                showToast("Kamu sudah absen hari ini! Kembali lagi besok 🔥");
+                return;
+            }
+
+            // Tambah streak dan simpan tanggal hari ini
+            state.streak += 1;
+            state.lastCheckInDate = getTodayString();
+            saveData();
+
+            // Efek Animasi Ledakan Api
+            const flameSvg = document.getElementById('flameSvg');
+            flameSvg.classList.remove('ignite-burst');
+            void flameSvg.offsetWidth; // Trigger reflow agar animasi bisa diulang
+            flameSvg.classList.add('ignite-burst');
+
+            // Suara & Percikan
+            playIgniteSound();
+            triggerSparkBurst(55);
+            
+            updateUI();
+            showToast(`🔥 Streak menyala! Hari ke-${state.streak}`);
+        }
+
+        // --- FUNGSI MODAL & SIMULASI ---
+        function openTargetModal() {
+            document.getElementById('targetInput').value = state.target;
+            document.getElementById('targetModal').classList.remove('hidden');
+            document.getElementById('targetModal').classList.add('flex');
+        }
+
+        function closeTargetModal() {
+            document.getElementById('targetModal').classList.add('hidden');
+            document.getElementById('targetModal').classList.remove('flex');
+        }
+
+        function saveTarget() {
+            const val = parseInt(document.getElementById('targetInput').value);
+            if (val && val > 0) {
+                state.target = val;
+                saveData();
+                updateUI();
+                closeTargetModal();
+                showToast(`Target diubah menjadi ${val} hari`);
+            }
+        }
+
+        function openResetModal() {
+            document.getElementById('resetModal').classList.remove('hidden');
+            document.getElementById('resetModal').classList.add('flex');
+        }
+
+        function closeResetModal() {
+            document.getElementById('resetModal').classList.add('hidden');
+            document.getElementById('resetModal').classList.remove('flex');
+        }
+
+        function confirmReset() {
+            state.streak = 0;
+            state.lastCheckInDate = null;
+            saveData();
+            updateUI();
+            closeResetModal();
+            showToast("Streak berhasil di-reset ke 0");
+        }
+
+        // Simulasi agar pengguna bisa mengetes absen hari berikutnya tanpa menunggu 24 jam
+        function simulateNextDay() {
+            if (!isCheckedInToday()) {
+                showToast("Absen dulu hari ini sebelum simulasi besok!");
+                return;
+            }
+            // Mundurkan lastCheckInDate ke kemarin seolah-olah hari sudah berganti
+            state.lastCheckInDate = getYesterdayString();
+            saveData();
+            updateUI();
+            showToast("Simulasi: Hari telah berganti! Silakan absen lagi.");
+        }
+
+        // Toast Notifikasi
+        let toastTimeout;
+        function showToast(msg) {
+            const toast = document.getElementById('toast');
+            toast.textContent = msg;
+            toast.classList.remove('opacity-0');
+            toast.classList.add('opacity-100');
+            
+            clearTimeout(toastTimeout);
+            toastTimeout = setTimeout(() => {
+                toast.classList.remove('opacity-100');
+                toast.classList.add('opacity-0');
+            }, 3000);
+        }
+
+        // Inisialisasi saat halaman dimuat
+        window.onload = function() {
+            loadData();
+            updateUI();
+            animateParticles();
+        };
+    </script>
+</body>
+</html>
